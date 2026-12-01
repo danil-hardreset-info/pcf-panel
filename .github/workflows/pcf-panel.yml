@@ -2,7 +2,8 @@
 # Źródło prawdy: pcf-system/ui/deploy/pcf-panel.yml; po zmianie skopiuj do pcf-panel.
 # Buduje PCF Panel (ui/build.py --public, bez hasła: decyzja operatora 2026-12-01) z prywatnych repo pcf-system
 # i pcf-campaigns i publikuje na GitHub Pages.
-# Sekrety repo pcf-panel: SYSTEM_DEPLOY_KEY, DATA_DEPLOY_KEY (klucze wdrożeniowe tylko do odczytu).
+# Sekrety repo pcf-panel: SYSTEM_DEPLOY_KEY, DATA_DEPLOY_KEY (klucze wdrożeniowe tylko do odczytu),
+# VECTOR_API_KEY (Vector ToDo, tylko odczyt; ustawia operator: gh secret set VECTOR_API_KEY -R danil-hardreset-info/pcf-panel).
 # Wyzwalacze tylko schedule i workflow_dispatch (bez pull_request), więc sekrety nie trafiają do forków.
 name: PCF Panel
 
@@ -10,6 +11,7 @@ on:
   schedule:
     - cron: "*/15 * * * *"   # co 15 min: buduje tylko, gdy zmieniło się któreś repo
     - cron: "17 4 * * *"     # raz dziennie zawsze: świeży stan linków
+    - cron: "7 * * * *"      # co godzinę zawsze: kontrola rejestru z Vector ToDo i YouTube (ui/sync.py)
   workflow_dispatch:
 
 permissions:
@@ -59,7 +61,7 @@ jobs:
       - name: Decyzja
         id: go
         run: |
-          if [ "${{ steps.seen.outputs.cache-hit }}" = "true" ] && [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" != "17 4 * * *" ]; then
+          if [ "${{ steps.seen.outputs.cache-hit }}" = "true" ] && [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" != "17 4 * * *" ] && [ "${{ github.event.schedule }}" != "7 * * * *" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"; echo "Bez zmian: ${{ steps.sha.outputs.key }}"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -80,6 +82,8 @@ jobs:
 
       - name: Budowa
         if: steps.go.outputs.run == 'true'
+        env:
+          VECTOR_API_KEY: ${{ secrets.VECTOR_API_KEY }}   # klucz Vector ToDo tylko do odczytu; bez niego kontrola tylko YouTube
         run: |
           pip install -q cryptography pillow
           python pcf-system/ui/build.py --public --out site --data pcf-campaigns --max-age 20

@@ -1,7 +1,8 @@
 # Workflow publicznego repo `pcf-panel` (kopia: .github/workflows/pcf-panel.yml w tamtym repo).
 # Źródło prawdy: pcf-system/ui/deploy/pcf-panel.yml; po zmianie skopiuj do pcf-panel.
-# Buduje zaszyfrowany PCF Panel (ui/build.py) z prywatnych repo pcf-system i pcf-campaigns i publikuje na GitHub Pages.
-# Sekrety repo pcf-panel: SYSTEM_DEPLOY_KEY, DATA_DEPLOY_KEY (klucze wdrożeniowe tylko do odczytu), PANEL_PASSWORD.
+# Buduje PCF Panel (ui/build.py --public, bez hasła: decyzja operatora 2026-12-01) z prywatnych repo pcf-system
+# i pcf-campaigns i publikuje na GitHub Pages.
+# Sekrety repo pcf-panel: SYSTEM_DEPLOY_KEY, DATA_DEPLOY_KEY (klucze wdrożeniowe tylko do odczytu).
 # Wyzwalacze tylko schedule i workflow_dispatch (bez pull_request), więc sekrety nie trafiają do forków.
 name: PCF Panel
 
@@ -79,11 +80,9 @@ jobs:
 
       - name: Budowa
         if: steps.go.outputs.run == 'true'
-        env:
-          PCF_PANEL_PASSWORD: ${{ secrets.PANEL_PASSWORD }}
         run: |
           pip install -q cryptography pillow
-          python pcf-system/ui/build.py --out site --data pcf-campaigns --max-age 20
+          python pcf-system/ui/build.py --public --out site --data pcf-campaigns --max-age 20
 
       - uses: actions/upload-pages-artifact@v3
         if: steps.go.outputs.run == 'true'

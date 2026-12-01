@@ -1,0 +1,112 @@
+# Workflow publicznego repo `pcf-panel` (kopia: .github/workflows/pcf-panel.yml w tamtym repo).
+# Źródło prawdy: pcf-system/ui/deploy/pcf-panel.yml; po zmianie skopiuj do pcf-panel.
+# Buduje zaszyfrowany PCF Panel (ui/build.py) z prywatnych repo pcf-system i pcf-campaigns i publikuje na GitHub Pages.
+# Sekrety repo pcf-panel: SYSTEM_DEPLOY_KEY, DATA_DEPLOY_KEY (klucze wdrożeniowe tylko do odczytu), PANEL_PASSWORD.
+# Wyzwalacze tylko schedule i workflow_dispatch (bez pull_request), więc sekrety nie trafiają do forków.
+name: PCF Panel
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # co 15 min: buduje tylko, gdy zmieniło się któreś repo
+    - cron: "17 4 * * *"     # raz dziennie zawsze: świeży stan linków
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.go.outputs.run }}
+    steps:
+      - name: Checkout pcf-system
+        uses: actions/checkout@v4
+        with:
+          repository: danil-hardreset-info/pcf-system
+          ssh-key: ${{ secrets.SYSTEM_DEPLOY_KEY }}
+          path: pcf-system
+          persist-credentials: false
+
+      - name: Checkout pcf-campaigns
+        uses: actions/checkout@v4
+        with:
+          repository: danil-hardreset-info/pcf-campaigns
+          ssh-key: ${{ secrets.DATA_DEPLOY_KEY }}
+          path: pcf-campaigns
+          fetch-depth: 300
+          persist-credentials: false
+
+      - name: Wersje repo
+        id: sha
+        run: echo "key=$(git -C pcf-system rev-parse --short HEAD)-$(git -C pcf-campaigns rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Czy ta wersja jest już opublikowana
+        id: seen
+        uses: actions/cache/restore@v4
+        with:
+          path: .built
+          key: built-${{ steps.sha.outputs.key }}
+          lookup-only: true
+
+      - name: Decyzja
+        id: go
+        run: |
+          if [ "${{ steps.seen.outputs.cache-hit }}" = "true" ] && [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" != "17 4 * * *" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "Bez zmian: ${{ steps.sha.outputs.key }}"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.go.outputs.run == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Pamięć podglądów linków
+        if: steps.go.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.pcf/ui-cache.json
+          key: previews-${{ github.run_id }}
+          restore-keys: previews-
+
+      - name: Budowa
+        if: steps.go.outputs.run == 'true'
+        env:
+          PCF_PANEL_PASSWORD: ${{ secrets.PANEL_PASSWORD }}
+        run: |
+          pip install -q cryptography pillow
+          python pcf-system/ui/build.py --out site --data pcf-campaigns --max-age 20
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.go.outputs.run == 'true'
+        with:
+          path: site
+
+      - name: Znacznik opublikowanej wersji
+        if: steps.go.outputs.run == 'true'
+        run: mkdir -p .built && echo "${{ steps.sha.outputs.key }}" > .built/key
+
+      - uses: actions/cache/save@v4
+        if: steps.go.outputs.run == 'true' && steps.seen.outputs.cache-hit != 'true'
+        with:
+          path: .built
+          key: built-${{ steps.sha.outputs.key }}
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,16 @@
+# Gałąź `refresh`: push z pcf-system albo pcf-campaigns (klucz wdrożeniowy) uruchamia budowę panelu na `main`.
+# Źródło prawdy: pcf-system/ui/deploy/refresh.yml.
+name: Refresh
+on:
+  push:
+    branches: [refresh]
+permissions:
+  actions: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/pcf-panel.yml/dispatches" -f ref=main
